@@ -112,7 +112,9 @@ class ScreenSource(
         isExplicitelyStopped = false
 
         val orientedSize = orientationProvider.getOrientedSize(videoConfig!!.resolution)
-        mediaProjection = mediaProjectionManager.getMediaProjection(resultCode, resultData).apply {
+        mediaProjection = requireNotNull(
+            mediaProjectionManager.getMediaProjection(resultCode, resultData)
+        ) { "Media projection permission was not granted" }.apply {
             registerCallback(mediaProjectionCallback, virtualDisplayHandler)
             virtualDisplay = createVirtualDisplay(
                 VIRTUAL_DISPLAY_NAME,
