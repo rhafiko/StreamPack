@@ -24,6 +24,7 @@ import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import androidx.annotation.RequiresPermission
+import io.github.thibaultbee.streampack.audio.AudioCaptureControl
 import io.github.thibaultbee.streampack.data.AudioConfig
 import io.github.thibaultbee.streampack.internal.data.Frame
 import io.github.thibaultbee.streampack.internal.utils.TimeUtils
@@ -40,6 +41,8 @@ class AudioSource : IAudioSource {
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     override fun configure(config: AudioConfig) {
+        // Reconfiguration must not leave a stale recorder bound to routing control.
+        if (audioRecord != null) release()
         val bufferSize = AudioRecord.getMinBufferSize(
             config.sampleRate,
             config.channelConfig,
@@ -70,11 +73,15 @@ class AudioSource : IAudioSource {
         if (audioRecord?.state != AudioRecord.STATE_INITIALIZED) {
             throw IllegalArgumentException("Failed to initialized AudioRecord")
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            audioRecord?.let { AudioCaptureControl.bind(it) }
+        }
     }
 
     override fun startStream() {
         audioRecord?.let {
             it.startRecording()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) AudioCaptureControl.captureChanged(it)
 
             if (!isRunning()) {
                 throw IllegalStateException("AudioSource: failed to start recording")
@@ -92,11 +99,17 @@ class AudioSource : IAudioSource {
 
         // Stop audio record
         audioRecord?.stop()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            audioRecord?.let { AudioCaptureControl.captureChanged(it) }
+        }
     }
 
     override fun release() {
         mutedByteArray = null
         // Release audio record
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            audioRecord?.let { AudioCaptureControl.detach(it) }
+        }
         audioRecord?.release()
         audioRecord = null
 
@@ -128,9 +141,14 @@ class AudioSource : IAudioSource {
 
     override fun getFrame(buffer: ByteBuffer): Frame {
         audioRecord?.let {
+            val routeFrame = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                AudioCaptureControl.beginFrame(it)
+            } else null
             val length = it.read(buffer, buffer.remaining())
             if (length >= 0) {
-                return if (isMuted) {
+                val routeBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                    AudioCaptureControl.finishFrame(it, routeFrame)
+                return if (isMuted || routeBlocked) {
                     if (length != mutedByteArray?.size) {
                         mutedByteArray = ByteArray(length)
                     }
