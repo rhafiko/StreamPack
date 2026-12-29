@@ -23,3 +23,10 @@
 - Kotlin 1.9.24 compiled the changed AudioSource and two new classes against the published StreamPack 2.6.1 AAR, Android 14 API classes and AndroidX annotations.
 - Six JUnit tests passed (including the red/green route-change generation test).
 - No complete Android Gradle build, on-device USB/Bluetooth test, AAR publication or RTMP device validation yet.
+
+## Lot 2 — actual level metering
+- PCM16 levels are computed from the existing encoder input during RTMP. Each complete frame contributes independent L/R RMS and peak; mono duplicates the measured channel. Events are throttled, and blocked/muted buffers clear the level window.
+- While not streaming, metering can open one preview-only AudioRecord, stereo first and mono fallback. The capture coordinator closes its blocking reader synchronously before starting the stream recorder; a failed close rejects start rather than allowing capture contention. Once streaming stops, preview resumes only when still requested.
+- User selection and capture handoff reset the level window; the previous route guard remains in force. Android API 23+; no new RTC pipeline or iOS changes.
+- Kotlin 2.1.20 against Android SDK 36 and the original StreamPack AAR: changed classes compile. Fourteen JUnit tests pass (route guard, PCM channels/silence/rate/reset, exclusive preview/stream transitions and failed close).
+- Full Gradle build and actual preview/live handoff, audio levels and USB disconnection require device validation.

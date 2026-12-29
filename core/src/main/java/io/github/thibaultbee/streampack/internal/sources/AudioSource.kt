@@ -80,11 +80,19 @@ class AudioSource : IAudioSource {
 
     override fun startStream() {
         audioRecord?.let {
-            it.startRecording()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) AudioCaptureControl.captureChanged(it)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) AudioCaptureControl.beforeStreamStart(it)
+                it.startRecording()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) AudioCaptureControl.captureChanged(it)
 
-            if (!isRunning()) {
-                throw IllegalStateException("AudioSource: failed to start recording")
+                if (!isRunning()) {
+                    throw IllegalStateException("AudioSource: failed to start recording")
+                }
+            } catch (error: Exception) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !isRunning()) {
+                    AudioCaptureControl.afterStreamStop(it)
+                }
+                throw error
             }
         } ?: throw IllegalStateException("AudioSource: run: : No audioRecorder")
     }
@@ -100,11 +108,15 @@ class AudioSource : IAudioSource {
         // Stop audio record
         audioRecord?.stop()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            audioRecord?.let { AudioCaptureControl.captureChanged(it) }
+            audioRecord?.let {
+                AudioCaptureControl.captureChanged(it)
+                AudioCaptureControl.afterStreamStop(it)
+            }
         }
     }
 
     override fun release() {
+        if (isRunning()) stopStream()
         mutedByteArray = null
         // Release audio record
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -148,6 +160,9 @@ class AudioSource : IAudioSource {
             if (length >= 0) {
                 val routeBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                     AudioCaptureControl.finishFrame(it, routeFrame)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    AudioCaptureControl.reportPcm(it, buffer, length, isMuted || routeBlocked)
+                }
                 return if (isMuted || routeBlocked) {
                     if (length != mutedByteArray?.size) {
                         mutedByteArray = ByteArray(length)
